@@ -1,0 +1,19 @@
+{
+  "name": "forgedx-functions",
+  "description": "Firebase Cloud Functions for ForgedX",
+  "scripts": {
+    "serve": "firebase emulators:start --only functions",
+    "deploy": "firebase deploy --only functions",
+    "lint": "eslint ."
+  },
+  "engines": {
+    "node": "20"
+  },
+  "main": "index.js",
+  "dependencies": {
+    "firebase-functions": "^6.0.0"
+  },
+  "devDependencies": {
+    "firebase-functions-test": "^3.0.0"
+  }
+}

@@ -814,6 +814,7 @@ async function fbInit(){
     const{getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,signOut}=await import('https://www.gstatic.com/firebasejs/10.14.0/firebase-auth.js');
     const{getFirestore,doc,setDoc,getDoc}=await import('https://www.gstatic.com/firebasejs/10.14.0/firebase-firestore.js');
     const app=initializeApp(FB_CONFIG);
+    window._fbApp=app;
     _fbAuth=getAuth(app);_fbDb=getFirestore(app);
     window._fbSignIn=(e,p)=>signInWithEmailAndPassword(_fbAuth,e,p);
     window._fbSignUp=(e,p)=>createUserWithEmailAndPassword(_fbAuth,e,p);
@@ -833,6 +834,19 @@ async function fbInit(){
       });
     });
   }catch(e){console.error('Firebase init error:',e);return false;}
+}
+
+// ============================================================
+// ANTHROPIC PROXY — calls the Firebase Cloud Function
+// ============================================================
+let _fnProxy=null;
+async function callAnthropicProxy(payload){
+  if(!_fnProxy){
+    const{getFunctions,httpsCallable}=await import('https://www.gstatic.com/firebasejs/10.14.0/firebase-functions.js');
+    _fnProxy=httpsCallable(getFunctions(window._fbApp),'anthropicProxy');
+  }
+  const result=await _fnProxy(payload);
+  return result.data;
 }
 
 async function fbSync(){
@@ -1047,7 +1061,7 @@ function doneGoal(i){if(S.goals[i]){S.goals[i].active=false;S.goals[i].pct=100;s
 async function analyzeGoals(){
   const gl=S.goals||[];
   document.getElementById('goalAnalysis').innerHTML='<span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span>';
-  try{const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-4-20250514',max_tokens:400,messages:[{role:'user',content:`Demanding coach. Analyze goals for ${S.user?.name}: ${gl.map(g=>g.text).join(', ')||'none'}. Modes: ${(S.modes||[]).map(m=>mn(m)).join('+')}. Nutrition: ${nn(S.nut)}. Weight: ${S.user?.weight}lbs. Workouts: ${S.workouts.length}. Be direct. Are goals realistic + specific? Give 2 immediate actions. **Bold** key points. Max 180 words.`}]})});const d=await r.json();document.getElementById('goalAnalysis').innerHTML=fmt(d.content?.[0]?.text||'Error');}
+  try{const d=await callAnthropicProxy({model:'claude-sonnet-4-20250514',max_tokens:400,messages:[{role:'user',content:`Demanding coach. Analyze goals for ${S.user?.name}: ${gl.map(g=>g.text).join(', ')||'none'}. Modes: ${(S.modes||[]).map(m=>mn(m)).join('+')}. Nutrition: ${nn(S.nut)}. Weight: ${S.user?.weight}lbs. Workouts: ${S.workouts.length}. Be direct. Are goals realistic + specific? Give 2 immediate actions. **Bold** key points. Max 180 words.`}]});document.getElementById('goalAnalysis').innerHTML=fmt(d.content?.[0]?.text||'Error');}
   catch(e){document.getElementById('goalAnalysis').innerHTML='Connection error.';}
 }
 
@@ -1142,8 +1156,8 @@ Return ONLY valid JSON, NO markdown:
 {"name":"Program Name","type":"Split · ${days} days/week","totalWeeks":${weeks},"badge":"cut|bulk|recomp|maintain","programOverview":"2 sentence philosophy","weeks":[{"week":1,"label":"Wk 1 — Phase","notes":"coaching note","days":[{"label":"Day Name","exercises":["Exercise 4x8 @70%","Exercise 3x10"]}]}]}
 Include ALL ${weeks} weeks with progressive overload. Specific sets x reps x %intensity. Include deload at week ${Math.floor(parseInt(weeks)/4)*4||4} if 8+ weeks.`;
   try{
-    const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-4-20250514',max_tokens:8000,messages:[{role:'user',content:prompt}]})});
-    const d=await r.json();const txt=d.content?.[0]?.text||'';
+    const d=await callAnthropicProxy({model:'claude-sonnet-4-20250514',max_tokens:8000,messages:[{role:'user',content:prompt}]});
+    const txt=d.content?.[0]?.text||'';
     const clean=txt.replace(/^[\s\S]*?(\{)/,'$1').replace(/(\})[\s\S]*$/,'$1');
     const routine=JSON.parse(clean);routine.ai=true;
     document.getElementById('genLoading').style.display='none';document.getElementById('genResult').style.display='block';
@@ -1224,8 +1238,8 @@ async function analyzePhoto(){
   const t=macroTargets(),desc=document.getElementById('photoDesc').value,mealType=document.getElementById('photoType').value;
   const prompt=`Registered dietitian analyzing meal photo for athlete in ${nn(S.nut)} mode (target: ${t.calories} kcal, ${t.protein}g protein). ${desc?'User description: '+desc:'No description — estimate from photo only.'}\n\nAnalyze and provide:\n1. Food items identified with portion sizes\n2. Macros per item\n3. Totals table (calories, protein, carbs, fat)\n4. Confidence: Low/Medium/High + reason\n5. Alignment with ${nn(S.nut)} goal + what to adjust\n\nBe specific. Note if no reference object visible. Format as clean HTML, inline styles, dark theme (#161616 bg, #f0f0f0 text, #e8441a accent).`;
   try{
-    const res=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-4-20250514',max_tokens:1200,messages:[{role:'user',content:[{type:'image',source:{type:'base64',media_type:'image/jpeg',data:_pb64}},{type:'text',text:prompt}]}]})});
-    const data=await res.json();const html=data.content?.[0]?.text||'Analysis failed.';
+    const data=await callAnthropicProxy({model:'claude-sonnet-4-20250514',max_tokens:1200,messages:[{role:'user',content:[{type:'image',source:{type:'base64',media_type:'image/jpeg',data:_pb64}},{type:'text',text:prompt}]}]});
+    const html=data.content?.[0]?.text||'Analysis failed.';
     document.getElementById('photoResult').innerHTML=html;
     document.getElementById('photoActions').innerHTML=`<button class="btn btn-primary btn-sm" onclick="addPhotoToLog('${mealType}')">+ ADD TO TODAY'S LOG</button>&nbsp;<button class="btn btn-outline btn-sm" onclick="document.getElementById('photoResultCard').style.display='none'">DISMISS</button>`;
     S.photoLogs=S.photoLogs||[];S.photoLogs.unshift({date:td(),mealType,text:html.replace(/<[^>]*>/g,'').substring(0,180)});if(S.photoLogs.length>20)S.photoLogs=S.photoLogs.slice(0,20);
@@ -1246,7 +1260,7 @@ function renderMealPage(){const t=macroTargets();document.getElementById('mealRe
 async function getMealIdeas(){
   const type=document.getElementById('mealType').value,pref=document.getElementById('mealPref').value,t=macroTargets();
   document.getElementById('mealResult').innerHTML='<div class="card" style="text-align:center;padding:28px;"><div style="font-family:\'Bebas Neue\',sans-serif;font-size:18px;letter-spacing:3px;color:var(--accent);margin-bottom:10px;">GENERATING</div><div><span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span></div></div>';
-  try{const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-4-20250514',max_tokens:1500,messages:[{role:'user',content:`Sports nutritionist. Create ${type} for: ${nn(S.nut)} · ${t.calories} kcal · ${t.protein}g P · ${t.carbs}g C · ${t.fat}g F. Training: ${(S.modes||[]).map(m=>mn(m)).join('+')}. Prefs: ${pref||'none'}. Goals: ${(S.goals||[]).map(g=>g.text).join(', ')||'general performance'}. Clean HTML, inline styles, dark theme (#161616 bg, #f0f0f0 text, #e8441a accent). Each meal: name, ingredients, macros, 1 prep tip.`}]})});const d=await r.json();document.getElementById('mealResult').innerHTML=`<div class="card">${d.content?.[0]?.text||'Error'}</div>`;}
+  try{const d=await callAnthropicProxy({model:'claude-sonnet-4-20250514',max_tokens:1500,messages:[{role:'user',content:`Sports nutritionist. Create ${type} for: ${nn(S.nut)} · ${t.calories} kcal · ${t.protein}g P · ${t.carbs}g C · ${t.fat}g F. Training: ${(S.modes||[]).map(m=>mn(m)).join('+')}. Prefs: ${pref||'none'}. Goals: ${(S.goals||[]).map(g=>g.text).join(', ')||'general performance'}. Clean HTML, inline styles, dark theme (#161616 bg, #f0f0f0 text, #e8441a accent). Each meal: name, ingredients, macros, 1 prep tip.`}]});document.getElementById('mealResult').innerHTML=`<div class="card">${d.content?.[0]?.text||'Error'}</div>`;}
   catch(e){document.getElementById('mealResult').innerHTML='<div class="alert alert-danger"><div class="alert-icon">❌</div><div>Failed.</div></div>';}
 }
 
@@ -1356,8 +1370,8 @@ STYLE: Call out goal-behavior mismatches. Reference their data. Be persistent ab
     let msgs=S.chat.slice(-10).map(m=>({role:m.role,content:m.content}));
     if(msgs[0]?.role==='assistant')msgs.shift();
     if(!msgs.length||msgs.slice(-1)[0].role!=='user')msgs.push({role:'user',content:msg});
-    const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-4-20250514',max_tokens:800,system:sys,messages:msgs})});
-    const d=await r.json();const reply=d.content?.[0]?.text||"Couldn't connect. Try again.";
+    const d=await callAnthropicProxy({model:'claude-sonnet-4-20250514',max_tokens:800,system:sys,messages:msgs});
+    const reply=d.content?.[0]?.text||"Couldn't connect. Try again.";
     document.getElementById('typing')?.remove();S.chat.push({role:'assistant',content:reply});save();renderChat();
   }catch(e){document.getElementById('typing')?.remove();S.chat.push({role:'assistant',content:'Connection error.'});renderChat();}
   document.getElementById('chatSend').disabled=false;
